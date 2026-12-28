@@ -8,7 +8,7 @@ document.documentElement.style.background=soft[c]||soft.spiral;
 try{localStorage.removeItem('metagram_bg_custom');}catch(e){}
 }catch(e){}})();</script><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Metagram V33 — Welcome Rules + Post Feed Fix + Owner Balance Fix + Lockdown + Background + Owner Switch + Wallet Nav + Remember Login + Pay Warning + Meta Pay Coins + Spiral + New Games + Metavexy Games + School Desktop + Auto Connect + Online Clean + Join Notify + Ring 1 Min + Presence + Mic Listen + Crossplay + 762 Games</title>
+<title>Metagram V34 — Easy Ban Reports + Welcome Rules + Post Feed Fix + Owner Balance Fix + Lockdown + Background + Owner Switch + Wallet Nav + Remember Login + Pay Warning + Meta Pay Coins + Spiral + New Games + Metavexy Games + School Desktop + Auto Connect + Online Clean + Join Notify + Ring 1 Min + Presence + Mic Listen + Crossplay + 762 Games</title>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 :root{--navy:#071640;--navy2:#0b2160;--gold:#f5c542;--pink:#e1306c;--purple:#833ab4;--orange:#f77737;--ink:#101828;--mut:#667085;--line:#e4e7ec;--bg:#f6f7fb}
@@ -495,7 +495,7 @@ body.locked{overflow:hidden}
  .loading-word{display:none}
 }
 </style>
-<div class="marker">✨ METAGRAM V33 — WELCOME RULES ∞</div>
+<div class="marker">✨ METAGRAM V34 — EASY BAN REPORTS ∞</div>
 <div class="school-bar">🏫 <b>SCHOOL DESKTOP</b> — mouse works everywhere · keyboard: <b>Tab</b> or <b>↑ ↓ ← →</b> move · <b>Enter</b> or <b>Space</b> picks · Guest name plays games, no phone needed</div>
 
 <!-- LOGIN -->
@@ -5229,7 +5229,7 @@ function socFeedPanel(){
    (p.shared?' <span class="demo">SHARED</span>':'')+'<p>'+esc(p.text)+'</p>'+
    '<div class="soc-actions">'+['👍 Like','❤️ Love','😮 Wow'].map(function(x){
      return '<button class="'+(r===x?'on':'')+'" onclick="socReact(\''+p.id+'\',\''+x+'\')">'+x+'</button>';}).join('')+
-   '<button onclick="socShare(\''+p.id+'\')">↗️ Share to feed</button></div>'+
+   '<button onclick="socShare(\''+p.id+'\')">↗️ Share to feed</button><button onclick="reportContent(\''+esc(String(p.who).split(' ')[0].toLowerCase())+'\',this.dataset.t,\'social post\')" data-t="'+esc(p.text)+'">🚩 Report</button></div>'+
    socComments(S.social.feedComments,p.id)+
    '<div class="soc-row"><input id="soc-fc-'+p.id+'" placeholder="Write a comment"><button onclick="socFeedComment(\''+p.id+'\')">Send</button></div></div>';
  }).join('');
@@ -6622,7 +6622,7 @@ function onPresenceHTML(){
    +' <span class="note">@'+esc(p.user)+(me?' (you)':'')
    +' · '+(on?'online now':'offline · seen '+onAgo(p.ts))+'</span>'
    +((me||p.guest)?'':'<div class="presBtns"><button class="btn gold" onclick="openChatWith(\''+p.user+'\')">💬 Chat</button>'
-     +'<button class="btn ghost" onclick="startCall(\''+p.user+'\')">📞 Call</button></div>')
+     +'<button class="btn ghost" onclick="startCall(\''+p.user+'\')">📞 Call</button><button class="btn ghost" onclick="reportContent(\''+p.user+'\',\'\',\'people list\')">🚩 Report</button></div>')
    +'</div>';}).join('');}
 async function onHeartbeat(){return presBeat(true);}
 async function onLoadPresence(){try{var d=await fb('presence');var now=Date.now();
@@ -6657,7 +6657,7 @@ function onFeedHTML(){
   +'<div class="row"><button class="btn ghost" onclick="onLike(\''+p.id+'\')">❤️ '+likes+'</button>'
   +'<button class="btn ghost" onclick="onReport(\''+p.id+'\',\''+esc(p.user)+'\')">🚩 Report</button>'
   +'<button class="btn ghost" onclick="onBlock(\''+esc(p.user)+'\')">🚫 Block</button></div>'
-  +comments.map(function(c){return '<div class="note" style="margin-top:6px">'+onDot(c.user)+'<b>@'+esc(c.user)+'</b> '+esc(c.text)+'</div>';}).join('')
+  +comments.map(function(c){return '<div class="note" style="margin-top:6px">'+onDot(c.user)+'<b>@'+esc(c.user)+'</b> '+esc(c.text)+' <button class="btn ghost" onclick="reportContent(\''+esc(c.user)+'\',this.dataset.t,\'comment\')" data-t="'+esc(c.text)+'">🚩 Report</button></div>';}).join('')
   +'<div class="row" style="margin-top:8px"><input id="on-comment-'+p.id+'" placeholder="Comment…" maxlength="300">'
   +'<button class="btn" onclick="onComment(\''+p.id+'\')">Send</button></div></div>';}).join('');}
 async function onLoadFeed(){try{var d=await fb('posts');
@@ -9111,4 +9111,396 @@ window.__mod={applyAction:applyAction,createAlert:createAlert,showRules:showRule
   setAutoMs:function(ms){testAutoMs=ms;}}};
 })();
 </script>
+
+<script id="v34-easy-ban-reports">
+/* ===== V34 EASY BAN REPORTS (Jesse) =====
+   "I have to enter their account to ban them" -> Owner tools now show a
+   tappable user list (online / recent / reported / warned-banned-jailed /
+   accounts on this phone). Tap a name, tap Warn / Ban 1 day / Jail 3 days /
+   Ban permanent / Unban. No typing a username.
+   "View the report on why reported" -> every alert/report row is tappable
+   and opens a full report: who, why/reason, type, when, reporter, status,
+   strikes, post text when known, with the same action buttons right there.
+   New reports save the reported post text as the reason.
+   V33 timers / strikes / Test Mode fake kept unchanged. */
+(function(){
+"use strict";
+function $(id){return document.getElementById(id);}
+function ownerOn(){try{return !!(window.__metaPay&&window.__metaPay.isOwner&&window.__metaPay.isOwner());}catch(e){return false;}}
+function myUser(){try{var m=(typeof me==="function")?me():null;return m?String(m.username||"").toLowerCase():"";}catch(e){return "";}}
+function isProtected(u){u=String(u||"").toLowerCase();
+ return !u||u===myUser()||u==="jessegillespie78"||u==="jessegillespie79"||u==="525554"||
+  u.indexOf("metagram_ai_owner")>=0||u.indexOf("metagram_owner")>=0||
+  (u.indexOf("jesse")>=0&&u.indexOf("owner")>=0);}
+function modState(){try{return window.__mod.state();}catch(e){return {users:{},alerts:[]};}}
+function rec(u){try{return window.__mod.rec(u);}catch(e){return null;}}
+function statusLabel(r){
+ if(!r||!r.status||r.status==="released")return "✅ Clear";
+ if(r.status==="warned")return "⚠️ Warned";
+ if(r.status==="ban1")return "⛔ Banned 1 day (until "+new Date(r.until).toLocaleString()+")";
+ if(r.status==="jail")return "🔒 Metagram jail 3 days (until "+new Date(r.until).toLocaleString()+")";
+ if(r.status==="banned")return "⛔ Banned — out of Metagram";
+ return r.status;}
+var selectedUser="", selectedReason="";
+var presenceCache={};
+
+/* ---------- collect users: online / recent / reported / moderated / accounts ---------- */
+function collectUsers(){
+ var map={};
+ function add(u,name,src,ts,guest){
+  u=String(u||"").trim().toLowerCase().replace(/^@+/,"");
+  if(!u)return;
+  var e=map[u]||(map[u]={user:u,name:name||u,src:{},ts:0,guest:false,reports:0});
+  if(name&&e.name===e.user)e.name=name;
+  e.src[src]=1; if(ts&&ts>e.ts)e.ts=ts; if(guest)e.guest=true;
+ }
+ try{(typeof onPresence!=="undefined"?onPresence:[]).forEach(function(p){
+  add(p.user,p.display||p.name,Date.now()-(p.ts||0)<45000?"online":"recent",p.ts,p.guest);});}catch(e){}
+ Object.keys(presenceCache).forEach(function(u){var p=presenceCache[u]||{};
+  add(u,p.display||p.name,Date.now()-(p.ts||0)<45000?"online":"recent",p.ts,p.guest);});
+ try{(S.accounts||[]).forEach(function(a){add(a.username,a.name,"account",0,false);});}catch(e){}
+ var st=modState();
+ Object.keys(st.users||{}).forEach(function(u){var r=st.users[u]||{};add(u,null,"moderated",r.ts||0,false);});
+ (st.alerts||[]).forEach(function(a){
+  if(a.reportedUser){add(a.reportedUser,null,"reported",a.ts,false);
+   var e=map[String(a.reportedUser).toLowerCase()];if(e)e.reports++;}
+  if((a.type==="inappropriate"||a.type==="bad-word")&&a.by)add(a.by,null,"reported",a.ts,false);
+ });
+ try{(typeof onPosts!=="undefined"?onPosts:[]).forEach(function(p){add(p.user,null,"recent",p.ts,false);});}catch(e){}
+ var list=Object.keys(map).map(function(u){return map[u];});
+ list.sort(function(a,b){
+  function score(e){return (e.src.reported?8:0)+(e.src.online?4:0)+(e.src.moderated?2:0)+(e.src.recent?1:0);}
+  return score(b)-score(a)||b.ts-a.ts||a.user.localeCompare(b.user);});
+ return list;
+}
+function badges(e){
+ var b=[];
+ if(isProtected(e.user))b.push("👑 Owner");
+ if(e.src.online)b.push("🟢 Online now");else if(e.src.recent)b.push("🔴 Recent");
+ if(e.src.reported)b.push("🚩 Reported"+(e.reports>1?" ×"+e.reports:""));
+ if(e.guest)b.push("GUEST");
+ var r=rec(e.user);
+ if(r&&r.status&&r.status!=="released")b.push(statusLabel(r));
+ if(r&&(Number(r.strikes)||0)>0)b.push("strikes "+Math.min(3,r.strikes)+"/3");
+ return b.join(" · ");
+}
+function actionButtonsHTML(u){
+ if(isProtected(u))return '<p class="note">👑 Owner account — can\'t be banned, buddy.</p>';
+ return '<div class="row" style="flex-wrap:wrap;gap:8px;margin-top:8px">'
+  +'<button class="btn ghost" data-easy-act="warn" data-easy-user="'+esc(u)+'">⚠️ Warn</button>'
+  +'<button class="btn ghost" data-easy-act="ban1" data-easy-user="'+esc(u)+'">⛔ Ban 1 day</button>'
+  +'<button class="btn ghost" data-easy-act="jail" data-easy-user="'+esc(u)+'">🔒 Jail 3 days</button>'
+  +'<button class="btn danger" data-easy-act="ban" data-easy-user="'+esc(u)+'">🚫 Ban permanent</button>'
+  +'<button class="btn gold" data-easy-act="release" data-easy-user="'+esc(u)+'">✅ Unban / release</button>'
+  +'<button class="btn ghost" data-easy-act="reset" data-easy-user="'+esc(u)+'">↩️ Reset strikes</button></div>';
+}
+function wireActions(root){
+ if(!root)return;
+ root.querySelectorAll("[data-easy-act]").forEach(function(b){
+  b.onclick=function(){
+   var u=b.dataset.easyUser,act=b.dataset.easyAct;
+   var reasonEl=$("easy-reason");
+   var reason=(reasonEl&&reasonEl.value)||selectedReason||"broke the rules / privacy policy";
+   window.__mod.applyAction(u,act,{reason:reason});
+   selectedUser=u;renderEasy();renderAlertsEasy(true);
+   var d=$("report-detail");if(d&&d.style.display!=="none"&&currentAlert)showReport(currentAlert);
+  };});
+}
+function renderSelected(){
+ var el=$("easy-selected");if(!el)return;
+ if(!selectedUser){el.innerHTML='<p class="note">👆 Tap a name above — then tap Warn, Ban, Jail, or Unban. No typing their account.</p>';return;}
+ var r=rec(selectedUser);
+ el.innerHTML='<div style="border:3px solid #f5c542;border-radius:16px;padding:12px;margin-top:10px">'
+  +'<b style="font-size:18px">@'+esc(selectedUser)+'</b>'
+  +'<div class="note">'+esc(statusLabel(r))+' · strikes <b>'+(r?Math.min(3,Number(r.strikes)||0):0)+' / 3</b>'
+  +(r&&r.reason?' · '+esc(r.reason):'')+'</div>'
+  +'<label for="easy-reason">Reason (optional)</label>'
+  +'<input id="easy-reason" placeholder="broke the rules / privacy policy" autocomplete="off" value="'+esc(selectedReason||"")+'">'
+  +actionButtonsHTML(selectedUser)+'</div>';
+ wireActions(el);
+}
+function renderEasy(){
+ var el=$("easy-users");if(!el)return;
+ if(!ownerOn()){el.innerHTML="";return;}
+ var list=collectUsers();
+ el.innerHTML=list.length?list.map(function(e){
+  return '<button class="btn '+(selectedUser===e.user?"gold":"ghost")+'" data-easy-user-pick="'+esc(e.user)+'" '
+   +'style="display:block;width:100%;text-align:left;margin:6px 0;min-height:52px">'
+   +'<b>'+esc(e.name)+'</b> @'+esc(e.user)
+   +'<div class="note">'+esc(badges(e)||"Account")+'</div></button>';
+ }).join(""):'<p class="note">No users yet — tap ↻ Refresh users when people are online.</p>';
+ el.querySelectorAll("[data-easy-user-pick]").forEach(function(b){
+  b.onclick=function(){selectedUser=b.dataset.easyUserPick;selectedReason="";renderEasy();};});
+ renderSelected();
+}
+async function refreshUsers(){
+ try{if(typeof fb==="function"){var d=await fb("presence");if(d&&typeof d==="object")presenceCache=d;}}catch(e){}
+ try{await window.__mod.loadModUsers();}catch(e){}
+ try{await window.__mod.loadAlerts();}catch(e){}
+ renderEasy();renderAlertsEasy(true);
+ if(typeof toast==="function")toast("👥 Users refreshed — tap a name to warn / ban / jail");
+}
+
+/* ---------- alerts/reports: tap to view full report ---------- */
+function alertWho(a){return String(a.reportedUser||a.by||"?").toLowerCase();}
+function alertWhy(a){
+ if(a.reason)return a.reason;
+ if(a.postText)return "Reported post: \u201C"+a.postText+"\u201D";
+ if(a.type==="report")return "Reported by @"+(a.by||"?")+" for a privacy policy check"+(a.postId?" (post "+String(a.postId).slice(0,12)+")":"")+". No reason was typed with this report.";
+ if(a.type==="block")return "Blocked by @"+(a.by||"?")+" — privacy policy check.";
+ if(a.type==="bad-word")return "Bad word filtered (the word itself is not saved) — privacy policy.";
+ if(a.type==="inappropriate")return (a.detail||"Inappropriate language blocked")+" — offense "+(a.offenses||"?")+". The words are not saved.";
+ if(a.type==="ban"||a.type==="jail"||a.type==="warn"||a.type==="release")
+  return (a.detail||a.type)+(a.actionReason?" — reason: "+a.actionReason:" — owner action from Owner tools/report view.");
+ if(a.detail)return a.detail;
+ return a.type||"alert";
+}
+function alertTitle(a){
+ var who="@"+alertWho(a);
+ if(a.type==="report")return "🚩 "+who+" reported";
+ if(a.type==="block")return "🚫 "+who+" blocked";
+ if(a.type==="bad-word")return "🤬 Bad word filtered from "+who;
+ if(a.type==="inappropriate")return "🚨 Inappropriate blocked from "+who;
+ if(a.type==="ban")return "⛔ "+who+" banned";
+ if(a.type==="jail")return "🔒 "+who+" in Metagram jail";
+ if(a.type==="warn")return "⚠️ "+who+" warned";
+ if(a.type==="release")return "✅ "+who+" released";
+ return "🚨 "+who+" "+(a.type||"alert");
+}
+var alertsSig="";
+function renderAlertsEasy(force){
+ var el=$("mod-alerts");if(!el||!ownerOn())return;
+ var alerts=(modState().alerts||[]).slice().sort(function(x,y){function pr(a){return (a.type==='report'||a.type==='inappropriate'||a.type==='block')?0:1;}return pr(x)-pr(y)||y.ts-x.ts;}).slice(0,30);
+ var sig=alerts.map(function(a){return a.ts+"|"+a.type+"|"+alertWho(a);}).join(";");
+ if(!force&&sig===alertsSig&&el.querySelector("[data-report-idx]"))return;
+ alertsSig=sig;
+ el.innerHTML=alerts.length?alerts.map(function(a,i){
+  return '<button class="btn ghost" data-report-idx="'+i+'" style="display:block;width:100%;text-align:left;margin:6px 0;min-height:52px">'
+   +'<b>'+esc(alertTitle(a))+'</b>'
+   +'<div class="note">Why: '+esc(alertWhy(a).slice(0,110))+'</div>'
+   +'<div class="note">'+new Date(a.ts).toLocaleString()+' · 👆 Tap to view full report</div></button>';
+ }).join(""):'<p class="note">No alerts yet. Report, Block, and bad-word filter send alerts to Metagram_owner_meta_ai here.</p>';
+ el.querySelectorAll("[data-report-idx]").forEach(function(b){
+  b.onclick=function(){showReport(alerts[Number(b.dataset.reportIdx)]);};});
+}
+var currentAlert=null;
+function ensureReportModal(){
+ var el=$("report-detail");if(el)return el;
+ el=document.createElement("div");el.id="report-detail";
+ el.setAttribute("role","dialog");el.setAttribute("aria-live","polite");
+ el.style.cssText="position:fixed;inset:0;z-index:100004;display:none;align-items:center;justify-content:center;background:rgba(7,22,64,.92);color:#14213d;padding:18px;overflow:auto";
+ el.innerHTML='<div style="max-width:540px;width:100%;background:#fff8e1;border:3px solid #f5c542;border-radius:24px;padding:24px;max-height:92vh;overflow:auto">'
+  +'<h2 style="margin:0 0 10px;text-align:center">🚩 Report</h2>'
+  +'<div id="report-detail-body" style="text-align:left;font-size:17px;line-height:1.55"></div>'
+  +'<div id="report-detail-actions"></div>'
+  +'<button class="btn gold" id="report-detail-close" style="width:100%;min-height:52px;font-size:18px;font-weight:900;margin-top:12px">Close</button></div>';
+ document.body.appendChild(el);
+ $("report-detail-close").onclick=function(){el.style.display="none";currentAlert=null;};
+ return el;
+}
+function showReport(a){
+ if(!a)return false;
+ currentAlert=a;
+ var el=ensureReportModal();
+ var who=alertWho(a),r=rec(who);
+ $("report-detail-body").innerHTML=
+   '<p><b>Who:</b> @'+esc(who)+'</p>'
+  +'<p><b>Why reported:</b> '+esc(alertWhy(a))+'</p>'
+  +(a.postText&&a.reason?'<p><b>Post:</b> \u201C'+esc(a.postText)+'\u201D</p>':'')
+  +'<p><b>Type:</b> '+esc(a.type||"alert")+'</p>'
+  +'<p><b>When:</b> '+new Date(a.ts).toLocaleString()+'</p>'
+  +'<p><b>Reporter:</b> @'+esc(a.by||"?")+'</p>'
+  +'<p><b>Alert to:</b> '+esc(a.to||"Metagram_owner_meta_ai")+'</p>'
+  +(a.postId?'<p><b>Post ID:</b> '+esc(String(a.postId))+'</p>':'')
+  +'<p><b>Status now:</b> '+esc(statusLabel(r))+' · strikes <b>'+(r?Math.min(3,Number(r.strikes)||0):0)+' / 3</b></p>';
+ selectedUser=who;selectedReason=alertWhy(a).slice(0,200);
+ $("report-detail-actions").innerHTML='<h3 style="margin:12px 0 4px">🛡️ Act on @'+esc(who)+' — no typing</h3>'
+  +actionButtonsHTML(who);
+ wireActions($("report-detail-actions"));
+ el.style.display="flex";
+ renderEasy();
+ return true;
+}
+
+/* ---------- new reports save WHY (post text) ---------- */
+if(typeof onReport==="function"){
+ onReport=async function(id,user){
+  var post=null;
+  try{post=(typeof onPosts!=="undefined"?onPosts:[]).filter(function(p){return p.id===id;})[0];}catch(e){}
+  var text=post?String(post.text||"").slice(0,200):"";
+  var reason=text?("Reported post: \u201C"+text+"\u201D"):"Reported for a privacy policy check";
+  try{
+   await fb("reports","POST",{postId:id,reportedUser:user,by:onUser(),ts:Date.now(),reason:reason,postText:text});
+   window.__mod.createAlert({type:"report",reportedUser:String(user||"").toLowerCase(),
+    postId:id,reason:reason,postText:text});
+   toast("Reported 🚩 — Owner will see why");
+  }catch(e){if(typeof onSetStatus==="function")onSetStatus(false);}
+ };
+}
+
+/* ---------- build easy UI into Owner tools, hide typing box ---------- */
+function buildEasy(){
+ var card=$("mod-card");if(!card||!ownerOn())return;
+ if(!$("easy-ban")){
+  var sec=document.createElement("div");sec.id="easy-ban";
+  sec.innerHTML='<h3>👥 Easy ban — tap a name</h3>'
+   +'<p class="note">Online, recent, and reported people show here. <b>Tap a name</b>, then tap Warn / Ban 1 day / Jail 3 days / Ban permanent / Unban. <b>No typing their account.</b></p>'
+   +'<button class="btn gold" id="easy-refresh">↻ Refresh users</button>'
+   +'<div id="easy-users"></div><div id="easy-selected"></div>';
+  var list=$("mod-list");
+  if(list&&list.parentNode===card)card.insertBefore(sec,list);
+  else card.appendChild(sec);
+  $("easy-refresh").onclick=function(){refreshUsers();};
+  /* hide the old type-a-username controls (Jesse: no entering their account) */
+  ["mod-username","mod-reason","mod-warn","mod-ban1","mod-jail","mod-ban"].forEach(function(id){
+   var n=$(id);if(n)n.style.display="none";
+   var lab=n&&n.previousElementSibling;
+   if(lab&&lab.tagName==="LABEL")lab.style.display="none";});
+  var heads=card.querySelectorAll("h3");
+  heads.forEach(function(h){if(/Ban \/ Metagram jail/.test(h.textContent))h.style.display="none";});
+ }
+ renderEasy();renderAlertsEasy(false);
+}
+setInterval(buildEasy,700);
+buildEasy();
+
+/* report from anywhere: people, comments, social posts, chat */
+window.reportContent=async function(user,text,where){
+ user=String(user||"").toLowerCase().replace(/^@+/,"");
+ if(!user){if(typeof toast==="function")toast("No user to report, buddy");return false;}
+ var reason=text?("Reported "+(where||"content")+": \u201C"+String(text).slice(0,200)+"\u201D")
+                :("Reported from "+(where||"Metagram")+" — privacy policy check");
+ try{
+  if(typeof fb==="function")await fb("reports","POST",{reportedUser:user,by:myUser(),ts:Date.now(),reason:reason,postText:String(text||"").slice(0,200),where:where||""});
+  window.__mod.createAlert({type:"report",reportedUser:user,reason:reason,postText:String(text||"").slice(0,200),where:where||""});
+  if(typeof toast==="function")toast("Reported 🚩 @"+user+" — Owner will see why");
+  renderEasy();renderAlertsEasy(true);return true;
+ }catch(e){if(typeof toast==="function")toast("Report could not save — check connection");return false;}
+};
+/* keep the reason on ban/jail/warn/release alerts so Why is never blank */
+if(window.__mod&&!window.__mod.__reasonWrapped){
+ var _apply=window.__mod.applyAction;
+ window.__mod.applyAction=function(u,act,opts){
+  var r=_apply.apply(this,arguments);
+  if(r){try{var st=modState();if(st.alerts[0]){st.alerts[0].actionReason=(opts&&opts.reason)||r.reason||"";
+   localStorage.setItem("metagram_mod_v1",JSON.stringify(st));}}catch(e){}}
+  return r;};
+ window.__mod.__reasonWrapped=1;
+}
+/* Owner reports list rows tap -> full report */
+setInterval(function(){
+ var el=$("mp-owner-reports");if(!el||el.dataset.easyWired)return;
+ if(!el.querySelector(".mp-tx"))return;
+ el.dataset.easyWired="1";
+ el.querySelectorAll(".mp-tx").forEach(function(row){
+  row.style.cursor="pointer";row.title="Tap to view full report";
+  row.onclick=function(){
+   var m=row.innerText.match(/@([a-z0-9_]+)/i);if(!m)return;
+   var a=(modState().alerts||[]).filter(function(x){return alertWho(x)===m[1].toLowerCase()&&x.type==="report";})[0]
+    ||{type:"report",reportedUser:m[1].toLowerCase(),by:"?",ts:Date.now(),reason:row.innerText};
+   showReport(a);};});
+},900);
+
+/* ---------- banned/jailed can't even log in until deadline over ---------- */
+var loginBlockTimer=null,loginBypass={};
+function activeBlockRec(r){
+ if(!r)return null;
+ if(r.status==="banned")return r;
+ if((r.status==="ban1"||r.status==="jail")&&r.until&&Date.now()<r.until)return r;
+ return null;}
+function fmtLeft(ms){ms=Math.max(0,ms);var sec=Math.ceil(ms/1000);
+ var d=Math.floor(sec/86400),h=Math.floor(sec%86400/3600),m=Math.floor(sec%3600/60),x=sec%60;
+ if(d>0)return d+" day"+(d>1?"s":"")+" "+h+"h "+m+"m "+x+"s";
+ if(h>0)return h+"h "+m+"m "+x+"s";if(m>0)return m+"m "+x+"s";
+ return x+" second"+(x===1?"":"s");}
+async function fetchBlock(u){
+ u=String(u||"").toLowerCase();if(!u||isProtected(u))return null;
+ try{await window.__mod.loadModUsers();}catch(e){}
+ var r=rec(u);
+ if(r&&(r.status==="ban1"||r.status==="jail")&&r.until&&Date.now()>=r.until){
+  try{window.__mod.checkEnforcement();}catch(e){}
+  r=rec(u);}
+ return activeBlockRec(r);}
+function ensureLoginBlock(){
+ var el=$("login-block");if(el)return el;
+ el=document.createElement("div");el.id="login-block";
+ el.setAttribute("role","alertdialog");el.setAttribute("aria-live","assertive");
+ el.style.cssText="position:fixed;inset:0;z-index:100005;display:none;align-items:center;justify-content:center;background:rgba(7,22,64,.96);color:#fff;padding:22px;text-align:center;overflow:auto";
+ el.innerHTML='<div style="max-width:540px;width:100%;background:rgba(255,255,255,.1);border:3px solid #f5c542;border-radius:24px;padding:28px">'
+  +'<div id="login-block-icon" style="font-size:60px">🔒</div>'
+  +'<h2 id="login-block-title" style="margin:8px 0">Can\'t log in yet</h2>'
+  +'<p id="login-block-msg" style="font-size:18px;font-weight:800"></p>'
+  +'<p id="login-block-countdown" style="font-size:22px;font-weight:900;color:#ffe9a8"></p>'
+  +'<p class="note" style="color:#cfe0ff">You can log in when your time is done. Questions? Ask Metagram_owner_meta_ai.</p>'
+  +'<button class="btn gold" id="login-block-close" style="width:100%;min-height:50px;margin-top:10px">Back to login</button></div>';
+ document.body.appendChild(el);
+ $("login-block-close").onclick=function(){hideLoginBlock();};
+ return el;}
+function hideLoginBlock(){var el=$("login-block");if(el)el.style.display="none";
+ if(loginBlockTimer){clearInterval(loginBlockTimer);loginBlockTimer=null;}}
+function showLoginBlock(u,r){
+ var el=ensureLoginBlock();
+ var jail=r.status==="jail",perm=r.status==="banned";
+ $("login-block-icon").textContent=jail?"🔒":"⛔";
+ $("login-block-title").textContent=perm?"Banned — can't log in":(jail?"Metagram jail — can't log in yet":"Banned — can't log in yet");
+ $("login-block-msg").textContent="@"+u+" — "+statusLabel(r)
+  +(r.reason?". Reason: "+r.reason:"")+". Strikes "+Math.min(3,Number(r.strikes)||0)+" / 3.";
+ el.style.display="flex";
+ function tick(){
+  var cur=rec(u);
+  if(!activeBlockRec(cur)){
+   hideLoginBlock();
+   if(typeof toast==="function")toast("✅ Your time is done — you can log in now, buddy!");
+   return;}
+  $("login-block-countdown").textContent=perm?"Permanent ban — no countdown. 3 bans and you are out of Metagram."
+   :"Time left: "+fmtLeft(cur.until-Date.now())+" · ends "+new Date(cur.until).toLocaleString();
+ }
+ tick();if(loginBlockTimer)clearInterval(loginBlockTimer);
+ loginBlockTimer=setInterval(tick,1000);
+}
+function loginUsernameFor(btnId){
+ try{
+  if(btnId==="btn-create")return ($("create-username").value||"").trim().toLowerCase().replace(/^@+/,"").split("@")[0];
+  if(btnId==="btn-continue"){
+   var a=(typeof me==="function"&&me())||(window.__rememberLogin&&window.__rememberLogin.account());
+   return a?String(a.username||"").toLowerCase():"";}
+  var id=($("login-id").value||"").trim().toLowerCase();
+  var acct=(S.accounts||[]).find(function(x){return x.username===id||String(x.id||"").toLowerCase()===id;})
+   ||(S.accounts||[]).find(function(x){return x.username===id.split("@")[0];});
+  return acct?acct.username:id.split("@")[0];
+ }catch(e){return "";}}
+["btn-login","btn-continue","btn-create"].forEach(function(btnId){
+ document.addEventListener("click",function(e){
+  if(!e.target||e.target.id!==btnId)return;
+  if(loginBypass[btnId]){loginBypass[btnId]=false;return;}
+  var u=loginUsernameFor(btnId);if(!u||isProtected(u))return;
+  e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();
+  fetchBlock(u).then(function(block){
+   if(block){
+    try{S.session=null;if(typeof save==="function")save();}catch(err){}
+    if(typeof show==="function")show("login-screen");
+    showLoginBlock(u,block);
+   }else{
+    loginBypass[btnId]=true;
+    var b=$(btnId);if(b)b.click();
+   }});
+ },true);
+});
+/* already-signed-in banned session on load: kick to login, blocked */
+setTimeout(function(){
+ var u=myUser();if(!u)return;
+ fetchBlock(u).then(function(block){
+  if(block&&!(window.__mod.testMode&&window.__mod.testMode.isTestFake())){
+   try{S.session=null;if(typeof save==="function")save();}catch(e){}
+   if(typeof show==="function")show("login-screen");
+   showLoginBlock(u,block);}});
+},1200);
+
+window.__easyBan={collectUsers:collectUsers,renderEasy:renderEasy,refreshUsers:refreshUsers,
+ showReport:showReport,alertWhy:alertWhy,
+ select:function(u){selectedUser=String(u||"").toLowerCase();renderEasy();return selectedUser;},
+ selected:function(){return selectedUser;},fetchBlock:fetchBlock,showLoginBlock:showLoginBlock};
+})();
+</script>
+
 </body></html>
