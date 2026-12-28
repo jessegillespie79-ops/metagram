@@ -8,7 +8,7 @@ document.documentElement.style.background=soft[c]||soft.spiral;
 try{localStorage.removeItem('metagram_bg_custom');}catch(e){}
 }catch(e){}})();</script><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Metagram V30 — Owner Pay Fix + Lockdown + Background + Owner Switch + Wallet Nav + Remember Login + Pay Warning + Meta Pay Coins + Spiral + New Games + Metavexy Games + School Desktop + Auto Connect + Online Clean + Join Notify + Ring 1 Min + Presence + Mic Listen + Crossplay + 762 Games</title>
+<title>Metagram V31 — Owner Balance Fix + Lockdown + Background + Owner Switch + Wallet Nav + Remember Login + Pay Warning + Meta Pay Coins + Spiral + New Games + Metavexy Games + School Desktop + Auto Connect + Online Clean + Join Notify + Ring 1 Min + Presence + Mic Listen + Crossplay + 762 Games</title>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 :root{--navy:#071640;--navy2:#0b2160;--gold:#f5c542;--pink:#e1306c;--purple:#833ab4;--orange:#f77737;--ink:#101828;--mut:#667085;--line:#e4e7ec;--bg:#f6f7fb}
@@ -495,7 +495,7 @@ body.locked{overflow:hidden}
  .loading-word{display:none}
 }
 </style>
-<div class="marker">✨ METAGRAM V30 — OWNER PAY FIX ∞</div>
+<div class="marker">✨ METAGRAM V31 — OWNER BALANCE FIX ∞</div>
 <div class="school-bar">🏫 <b>SCHOOL DESKTOP</b> — mouse works everywhere · keyboard: <b>Tab</b> or <b>↑ ↓ ← →</b> move · <b>Enter</b> or <b>Space</b> picks · Guest name plays games, no phone needed</div>
 
 <!-- LOGIN -->
@@ -7644,6 +7644,11 @@ function ownerWalletLoad(){
      ledgerCounted:0,testExcluded:0};
  }
  if(!Array.isArray(g.countedIds))g.countedIds=[];
+ if(!Array.isArray(g.addedIds))g.addedIds=[];
+ /* V31 migration: a V30 store has no addedTotal — its ownerCoins were
+    shown as received but never added to Meta Wallet Coins, so the whole
+    amount is pending and claims once on first owner open. */
+ if(typeof g.addedTotal!=="number")g.addedTotal=0;
  /* never lose a bigger already-known total */
  g.ownerCoins=Math.max(Number(g.ownerCoins)||0,MP.ownerCoins||0);
  g.totalCoinsReceived=Math.max(Number(g.totalCoinsReceived)||0,MP.totalCoinsReceived||0);
@@ -7655,21 +7660,44 @@ function ownerWalletSave(){
  var g=ownerWalletLoad._g||{countedIds:[]};
  g.ownerCoins=MP.ownerCoins;g.totalCoinsReceived=MP.totalCoinsReceived;
  g.ledgerCounted=MP.ledgerCounted||0;g.testExcluded=MP.testExcluded||0;
+ if(typeof g.addedTotal!=="number")g.addedTotal=0;
  if(!Array.isArray(g.countedIds))g.countedIds=[];
- g.countedIds=g.countedIds.slice(-500);
+ if(!Array.isArray(g.addedIds))g.addedIds=[];
+ g.countedIds=g.countedIds.slice(-500);g.addedIds=g.addedIds.slice(-500);
  ownerWalletLoad._g=g;
  try{localStorage.setItem(OWNER_WALLET_KEY,JSON.stringify(g));}catch(e){}
  syncCoins();return g;
 }
 ownerWalletLoad._g=ownerWalletLoad();ownerWalletSave();
 function snapshotWallet(){try{var m=me();if(m&&window.__rememberLogin)window.__rememberLogin.snapshot(m.username);}catch(e){}}
+function ownerPending(){
+ var g=ownerWalletLoad();ownerWalletLoad._g=g;
+ return Math.max(0,(MP.ownerCoins||0)-(Number(g.addedTotal)||0));
+}
+/* Add every not-yet-added owner payment into Jesse owner account's
+   spendable Meta Wallet Coins balance, exactly once. Other accounts
+   never get the claim; it waits until Jesse owner opens/logs in. */
+function claimOwnerBalance(){
+ if(typeof isOwnerAccount!=="function"||!isOwnerAccount())return 0;
+ var g=ownerWalletLoad();ownerWalletLoad._g=g;
+ var pending=Math.max(0,(MP.ownerCoins||0)-(Number(g.addedTotal)||0));
+ if(pending<=0)return 0;
+ S.games.stars=(S.games.stars||0)+pending;
+ g.addedTotal=MP.ownerCoins;
+ (g.countedIds||[]).forEach(function(id){if(g.addedIds.indexOf(id)<0)g.addedIds.push(id);});
+ ownerWalletSave();syncCoins();save();snapshotWallet();
+ if(typeof updateWalletNav==="function")updateWalletNav();
+ return pending;
+}
 function ownerCredit(amount,entryId){
  amount=Math.round(Number(amount)||0);if(amount<=0)return false;
  var g=ownerWalletLoad();ownerWalletLoad._g=g;
  if(entryId&&g.countedIds.indexOf(entryId)>=0)return false; /* counted once */
  MP.ownerCoins+=amount;MP.totalCoinsReceived+=amount;
  if(entryId)g.countedIds.push(entryId);
- ownerWalletSave();return true;
+ ownerWalletSave();
+ claimOwnerBalance(); /* adds to owner Meta Wallet Coins right away */
+ return true;
 }
 function isTestLedgerEntry(e){
  if(!e)return true;
@@ -7943,8 +7971,10 @@ async function refreshOwnerRemote(){
    if(ownerCredit(e.amount,e.id))newly+=e.amount;
   });
   MP.remoteCoins=coins;MP.remoteTotal=coins;MP.ledgerCounted=coins;MP.testExcluded=testCoins;
-  ownerWalletSave();save();renderMetaPay();
-  if(newly>0)toast("👑 Owner wallet synced: +"+newly+" 🪙 from online payments");
+  ownerWalletSave();
+  var addedNow=claimOwnerBalance();
+  save();renderMetaPay();
+  if(newly>0||addedNow>0)toast("👑 Owner got paid +"+Math.max(newly,addedNow)+" 🪙 — added to your Meta Wallet Coins balance: "+(S.games.stars||0)+" 🪙");
   return coins;
  }catch(e){return MP.remoteTotal;}
 }
@@ -7960,6 +7990,7 @@ function txHTML(){
 }
 
 function accountTotals(){
+ claimOwnerBalance();
  ownerWalletLoad._g=ownerWalletLoad();
  var tx=Array.isArray(MP.tx)?MP.tx:[];
  var histPaid=tx.filter(function(e){return e.type==="pay";}).reduce(function(a,e){return a+(Number(e.amount)||0);},0);
@@ -7967,6 +7998,7 @@ function accountTotals(){
  return{balance:S.games.stars||0,
   paidOut:MP.totalPaidOut||0,received:MP.totalEarned||0,
   ownerReceived:MP.totalCoinsReceived||0,ownerBalance:MP.ownerCoins||0,
+  ownerAdded:Number((ownerWalletLoad._g||{}).addedTotal)||0,ownerPending:ownerPending(),
   remoteLedger:MP.remoteCoins||0,ledgerCounted:MP.ledgerCounted||0,testExcluded:MP.testExcluded||0,
   historyCount:tx.length,histPaid:histPaid,histEarned:histEarned,
   histNet:histEarned-histPaid};
@@ -7980,7 +8012,7 @@ function accountHTML(){
  row('💳 Paid out (this account, all time)',t.paidOut,'Meta Coins this account paid with Meta Pay — every payment lands in Jesse owner wallet')+
  row('🎮 Received / earned (all time)',t.received,'Meta Coins earned from games')+
  (owner?row('👑 Owner received (all time)',t.ownerReceived,'Meta Coins users paid that landed in Jesse owner wallet')+
-        row('👑 Owner wallet balance',t.ownerBalance,'Received Meta Coins sitting in owner wallet')+
+        row('👑 Owner wallet balance',t.ownerBalance,'Received Meta Coins — added to your Meta Wallet Coins Balance now above'+(t.ownerPending?' · '+t.ownerPending+' 🪙 waiting to add':' · all added, no double count'))+
         row('🌐 Online ledger total',t.remoteLedger,'Online payments to Jesse owner — counted once into Owner received above, never added twice'+(t.testExcluded?' · test entries excluded: '+t.testExcluded+' 🪙':'')):'')+
  '<p class="note"><b>History totals:</b> '+t.historyCount+' saved '+(t.historyCount===1?'entry':'entries')+
  ' · paid in saved history '+t.histPaid+' 🪙 · earned in saved history '+t.histEarned+
@@ -7990,6 +8022,7 @@ function accountHTML(){
 window.__metaPayAccount={totals:accountTotals,html:accountHTML};
 
 function updateWalletNav(){
+ claimOwnerBalance();
  updateOwnerSwitchBtn();
  var logged=!!me()&&!isGuest();
  var bal=logged?(S.games.stars||0):null;
@@ -8002,6 +8035,7 @@ function updateWalletNav(){
 }
 window.__updateWalletNav=updateWalletNav;
 function renderMetaPay(){
+ claimOwnerBalance();
  ownerWalletLoad._g=ownerWalletLoad();
  updateWalletNav();
  var _pa=document.getElementById("profile-account");
@@ -8017,7 +8051,7 @@ function renderMetaPay(){
  '<div class="note" style="color:#fff;opacity:.92">Your Meta Wallet balances</div>'+
  '<div class="mp-bal" id="mp-coins-balance">🪙 '+S.games.stars+' <span style="font-size:24px">Meta Coins</span></div>'+
  '<p style="margin:8px 0 0"><b>Game points only.</b> Meta Coins are in-app points — not real money, not dollars, and no money is sent by email.</p>'+
- '<p style="margin:6px 0 0">Every time you pay with Meta Coins, <b>Jesse the owner gets the same amount</b> in his owner Meta Wallet.</p></div>'+
+ '<p style="margin:6px 0 0">Every time you pay with Meta Coins, <b>Jesse the owner gets the same amount</b> — it adds to his owner wallet <b>and</b> his Meta Wallet Coins balance.</p></div>'+
  ownerSwitchHTML()+
  '<p id="mp-msg" role="status" style="font-weight:900;color:#7a1f5c"></p>'+
  accountHTML()+
@@ -8032,7 +8066,7 @@ function renderMetaPay(){
  '<button class="btn gold" id="mp-play">🎮 Play games to earn</button></div>'+
  (owner?'<div class="mp-card mp-owner" id="mp-owner"><h3 style="margin-top:0">👑 Jesse Owner Meta Pay</h3>'+
   '<div class="mp-bal" id="mp-owner-coins">🪙 '+MP.ownerCoins+' <span style="font-size:24px">Meta Coins</span></div>'+
-  '<p>Owner Meta Wallet — received Meta Coins land here. Every Meta Pay payment from users lands in this wallet.</p>'+
+  '<p>Owner Meta Wallet — received Meta Coins land here <b>and add to your Meta Wallet Coins balance above</b>, once per payment, no double count.</p>'+
   '<p><b>Total received:</b> <span id="mp-owner-coins-total">'+MP.totalCoinsReceived+' 🪙 Meta Coins</span></p>'+
   '<p class="note">Online ledger total: '+MP.remoteCoins+' 🪙 — synced into owner wallet once per payment, no double count'+(MP.testExcluded?' · test entries excluded: '+MP.testExcluded+' 🪙':'')+' (game points only, not money)</p>'+
   '<button class="btn gold" id="mp-refresh-owner">🔄 Refresh online total</button>'+
@@ -8128,7 +8162,7 @@ openGame=function(id){
  }
 };
 window.__metaPay={spend:spend,earn:earn,render:renderMetaPay,isOwner:isOwner,isOwnerAccount:isOwnerAccount,ownerModeOn:ownerModeOn,toggleOwnerMode:toggleOwnerMode,loadOwnerReports:loadOwnerReports,lockState:function(){return{attempts:MP.insufficientAttempts,lockUntil:MP.lockUntil,locked:isPayLocked()};},warningText:PAY_WARN_TEXT,
- refreshOwnerRemote:refreshOwnerRemote,items:ITEMS,ownerWallet:function(){return ownerWalletLoad();},
+ refreshOwnerRemote:refreshOwnerRemote,items:ITEMS,ownerWallet:function(){return ownerWalletLoad();},claimOwnerBalance:claimOwnerBalance,ownerPending:ownerPending,
  state:function(){return MP;}};
 save();if(isPayLocked())showLockScreen();
 })();
