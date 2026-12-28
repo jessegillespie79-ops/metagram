@@ -8,7 +8,7 @@ document.documentElement.style.background=soft[c]||soft.spiral;
 try{localStorage.removeItem('metagram_bg_custom');}catch(e){}
 }catch(e){}})();</script><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Metagram V32 — Post Feed Fix + Owner Balance Fix + Lockdown + Background + Owner Switch + Wallet Nav + Remember Login + Pay Warning + Meta Pay Coins + Spiral + New Games + Metavexy Games + School Desktop + Auto Connect + Online Clean + Join Notify + Ring 1 Min + Presence + Mic Listen + Crossplay + 762 Games</title>
+<title>Metagram V33 — Welcome Rules + Post Feed Fix + Owner Balance Fix + Lockdown + Background + Owner Switch + Wallet Nav + Remember Login + Pay Warning + Meta Pay Coins + Spiral + New Games + Metavexy Games + School Desktop + Auto Connect + Online Clean + Join Notify + Ring 1 Min + Presence + Mic Listen + Crossplay + 762 Games</title>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 :root{--navy:#071640;--navy2:#0b2160;--gold:#f5c542;--pink:#e1306c;--purple:#833ab4;--orange:#f77737;--ink:#101828;--mut:#667085;--line:#e4e7ec;--bg:#f6f7fb}
@@ -495,7 +495,7 @@ body.locked{overflow:hidden}
  .loading-word{display:none}
 }
 </style>
-<div class="marker">✨ METAGRAM V32 — POST FEED FIX ∞</div>
+<div class="marker">✨ METAGRAM V33 — WELCOME RULES ∞</div>
 <div class="school-bar">🏫 <b>SCHOOL DESKTOP</b> — mouse works everywhere · keyboard: <b>Tab</b> or <b>↑ ↓ ← →</b> move · <b>Enter</b> or <b>Space</b> picks · Guest name plays games, no phone needed</div>
 
 <!-- LOGIN -->
@@ -8463,6 +8463,652 @@ window.__lockdown={lockNow:lockNow,tryUnlock:tryUnlock,isLocked:function(){retur
  getPin:getPin,applyBg:applyBg,getBg:getBg,
  setAutoMinForTest:function(mins){var a=acct();if(!a)return false;var r=getPin(a.username);
   if(!r)return false;r.autoMin=mins;lsSet(pinKey(a.username),JSON.stringify(r));resetIdle();return true;}};
+})();
+</script>
+
+<script id="v33-welcome-rules">
+/* ===== V33 WELCOME RULES (Jesse's welcome message + moderation) =====
+   New users see Jesse's welcome/rules once; Settings + Profile can view
+   rules anytime. Owner tools (Owner Mode only): warn, ban 1 day,
+   Metagram jail 3 days, ban permanent, unban/release, reset strikes.
+   3 bans/strikes = permanent out of Metagram. Timed ban/jail use real
+   timestamps: honest countdown, auto-release when time ends, persist
+   across reload/relogin (localStorage + Firebase moderation/users).
+   Jail = locked screen with countdown; can view rules + sign out only
+   (no chat/post/pay/games while jailed/banned).
+   Report / Block / bad-word filter send an alert to
+   Metagram_owner_meta_ai (Firebase moderation/alerts + Owner tools list,
+   owner toast). Bad words themselves are never stored in alerts. */
+(function(){
+"use strict";
+var OWNER_NAME="Metagram_owner_meta_ai";
+var DAY=24*60*60*1000;
+var bootAccounts={};
+try{(S.accounts||[]).forEach(function(a){bootAccounts[String(a.username||"").toLowerCase()]=1;});}catch(e){}
+function $(id){return document.getElementById(id);}
+function lsGet(k){try{return localStorage.getItem(k);}catch(e){return null;}}
+function lsSet(k,v){try{localStorage.setItem(k,v);}catch(e){}}
+function myUser(){try{var m=(typeof me==="function")?me():null;return m?String(m.username||"").toLowerCase():"";}catch(e){return "";}}
+function ownerOn(){try{return !!(window.__metaPay&&window.__metaPay.isOwner&&window.__metaPay.isOwner());}catch(e){return false;}}
+function isProtected(u){
+ u=String(u||"").toLowerCase();
+ return !u||u==="jessegillespie78"||u==="jessegillespie79"||u==="525554"||
+  u.indexOf("metagram_ai_owner")>=0||u.indexOf("metagram_owner")>=0||
+  (u.indexOf("jesse")>=0&&u.indexOf("owner")>=0);
+}
+
+/* ---------- moderation store ---------- */
+function modLoad(){
+ try{var d=JSON.parse(lsGet("metagram_mod_v1")||"null");
+  if(d&&typeof d==="object"){if(!d.users)d.users={};if(!Array.isArray(d.alerts))d.alerts=[];return d;}}catch(e){}
+ return {users:{},alerts:[]};
+}
+function modSave(){lsSet("metagram_mod_v1",JSON.stringify(MOD));}
+var MOD=modLoad();
+function rec(u){return MOD.users[String(u||"").toLowerCase()]||null;}
+function strikesOf(u){var r=rec(u);return r?Math.min(3,Number(r.strikes)||0):0;}
+function fmtLeft(ms){
+ ms=Math.max(0,ms);var sec=Math.ceil(ms/1000);
+ var d=Math.floor(sec/86400),h=Math.floor(sec%86400/3600),m=Math.floor(sec%3600/60),x=sec%60;
+ if(d>0)return d+" day"+(d>1?"s":"")+" "+h+"h "+m+"m "+x+"s";
+ if(h>0)return h+"h "+m+"m "+x+"s";
+ if(m>0)return m+"m "+x+"s";
+ return x+" second"+(x===1?"":"s");
+}
+function statusLabel(r){
+ if(!r||!r.status||r.status==="released")return "✅ Clear";
+ if(r.status==="warned")return "⚠️ Warned";
+ if(r.status==="ban1")return "⛔ Banned 1 day (until "+new Date(r.until).toLocaleString()+")";
+ if(r.status==="jail")return "🔒 Metagram jail 3 days (until "+new Date(r.until).toLocaleString()+")";
+ if(r.status==="banned")return "⛔ Banned — out of Metagram";
+ return r.status;
+}
+function activeBlock(r){
+ if(!r)return null;
+ if(r.status==="banned")return r;
+ if((r.status==="ban1"||r.status==="jail")&&r.until&&Date.now()<r.until)return r;
+ return null;
+}
+
+/* ---------- rules / welcome ---------- */
+function rulesHTML(){
+ var u=myUser(),st=u?strikesOf(u):0;
+ return '<div style="text-align:left;font-size:17px;line-height:1.55">'
+ +'<p>👋 <b>Welcome to Metagram!</b></p>'
+ +'<p>Here you can <b>play with your friends</b> and play your <b>favorite games</b>. 🎮</p>'
+ +'<p>🔒 <b>Lock your account for your safety</b> — Settings → Lockdown PIN.</p>'
+ +'<p>Your <b>username and password stay on this phone</b>. Never share your password or private info with anyone.</p>'
+ +'<p>Questions or comments? Send them to <b>'+OWNER_NAME+'</b>.</p>'
+ +'<p>⚠️ <b>Our rules:</b> be kind, no cussing, no inappropriate posts, no sharing private info, no breaking our privacy policy. '
+ +'Cussing or inappropriate chat/posts/comments are <b>blocked</b>, the owner is alerted, and it counts toward warning / ban / jail.</p>'
+ +'<p>If you break one of our rules, <b>we will ask you to stop</b> (a warning). '
+ +'If you do it again, you will be <b>banned for 1 day</b>. '
+ +'If you do it again after that, you will go to <b>Metagram jail for 3 days</b>. '
+ +'After that — <b>banned</b>.</p>'
+ +'<p>🚫 <b>3 bans and you are out of Metagram for good.</b></p>'
+ +(u?'<p id="rules-strikes">Your strikes: <b>'+st+' / 3</b>'+(st>=3?' — out of Metagram':'')+'</p>':'')
+ +'<p>Have fun, buddy! 👑</p></div>';
+}
+function ensureModal(){
+ var el=$("rules-modal");if(el)return el;
+ el=document.createElement("div");el.id="rules-modal";
+ el.setAttribute("role","dialog");el.setAttribute("aria-live","polite");
+ el.style.cssText="position:fixed;inset:0;z-index:100002;display:none;align-items:center;justify-content:center;background:rgba(7,22,64,.92);color:#14213d;padding:18px;overflow:auto";
+ el.innerHTML='<div style="max-width:540px;width:100%;background:#fff8e1;border:3px solid #f5c542;border-radius:24px;padding:24px;max-height:92vh;overflow:auto">'
+  +'<h2 id="rules-title" style="margin:0 0 10px;text-align:center">👋 Welcome to Metagram</h2>'
+  +'<div id="rules-body"></div>'
+  +'<button class="btn gold" id="rules-ok" style="width:100%;min-height:52px;font-size:18px;font-weight:900">I understand — let\'s play 🎮</button></div>';
+ document.body.appendChild(el);
+ $("rules-ok").onclick=function(){
+  el.style.display="none";
+  var u=myUser();
+  if(u){lsSet("metagram_welcome_seen_"+u,"yes");try{localStorage.removeItem("metagram_welcome_pending_"+u);}catch(e){}}
+ };
+ return el;
+}
+function showRules(welcome){
+ var el=ensureModal();
+ $("rules-title").textContent=welcome?"👋 Welcome to Metagram":"📜 Welcome & Rules";
+ $("rules-body").innerHTML=rulesHTML();
+ $("rules-ok").textContent=welcome?"I understand — let's play 🎮":"Close";
+ el.style.display="flex";
+ return true;
+}
+function maybeWelcome(){
+ var u=myUser();if(!u)return false;
+ if(typeof isGuest==="function"&&isGuest())return false;
+ if(lsGet("metagram_welcome_seen_"+u))return false;
+ if(bootAccounts[u]&&!lsGet("metagram_welcome_pending_"+u)){
+  lsSet("metagram_welcome_seen_"+u,"existing");return false;
+ }
+ lsSet("metagram_welcome_pending_"+u,"1");
+ showRules(true);return true;
+}
+function rulesCardHTML(where){
+ var u=myUser(),st=u?strikesOf(u):0,r=u?rec(u):null;
+ return '<h3 style="margin:0 0 6px">📜 Welcome &amp; Rules</h3>'
+  +'<p class="note" style="margin:0 0 10px">Play with friends, lock your account for safety, questions to <b>'+OWNER_NAME+'</b>. '
+  +'Break the rules: warning → ban 1 day → Metagram jail 3 days → banned. <b>3 bans and you are out of Metagram.</b></p>'
+  +(u?'<p class="note" id="strikes-'+where+'">Your strikes: <b>'+st+' / 3</b>'+(r&&r.status&&r.status!=="released"?' · '+statusLabel(r):'')+'</p>':'')
+  +'<button class="btn gold" data-view-rules="1">📜 View welcome &amp; rules</button>';
+}
+function buildRulesCards(){
+ [["tab-settings","settings"],["tab-profile","profile"]].forEach(function(pair){
+  var tab=$(pair[0]);if(!tab||$("rules-card-"+pair[1]))return;
+  var card=document.createElement("div");card.className="card";card.id="rules-card-"+pair[1];
+  card.style.cssText="margin:14px 0";card.innerHTML=rulesCardHTML(pair[1]);
+  var signout=$("btn-signout");
+  if(pair[1]==="settings"&&signout&&signout.parentNode===tab)tab.insertBefore(card,signout);
+  else tab.appendChild(card);
+ });
+ document.querySelectorAll("[data-view-rules]").forEach(function(b){
+  b.onclick=function(){showRules(false);};});
+}
+function refreshRulesCards(){
+ ["settings","profile"].forEach(function(w){
+  var c=$("rules-card-"+w);if(c){c.innerHTML=rulesCardHTML(w);
+   c.querySelectorAll("[data-view-rules]").forEach(function(b){b.onclick=function(){showRules(false);};});}
+ });
+}
+
+/* ---------- owner alerts ---------- */
+var lastFilterAlert=0;
+function createAlert(a){
+ a=a||{};a.to=OWNER_NAME;a.ts=a.ts||Date.now();
+ if(!a.by)a.by=myUser()||"guest";
+ MOD.alerts.unshift(a);MOD.alerts=MOD.alerts.slice(0,100);modSave();
+ try{if(typeof fb==="function")fb("moderation/alerts","POST",a).catch(function(){});}catch(e){}
+ if(ownerOn()&&typeof toast==="function")
+  toast("🚨 Alert for "+OWNER_NAME+": "+alertText(a));
+ renderAlerts();
+ return a;
+}
+function alertText(a){
+ var who=a.reportedUser?("@"+a.reportedUser):("@"+(a.by||"?"));
+ if(a.type==="report")return "🚩 "+who+" reported by @"+(a.by||"?")+" — privacy policy check";
+ if(a.type==="block")return "🚫 "+who+" blocked by @"+(a.by||"?")+" — privacy policy check";
+ if(a.type==="bad-word")return "🤬 Bad word filtered from @"+(a.by||"?")+" — privacy policy";
+ if(a.type==="inappropriate")return "🚨 Inappropriate language blocked from @"+(a.by||"?")+" ("+(a.detail||"blocked")+", offense "+(a.offenses||"?")+") — privacy policy";
+ if(a.type==="ban")return "⛔ "+who+" "+(a.detail||"banned")+" (strikes "+(a.strikes||"?")+"/3)";
+ if(a.type==="jail")return "🔒 "+who+" sent to Metagram jail 3 days (strikes "+(a.strikes||"?")+"/3)";
+ if(a.type==="warn")return "⚠️ "+who+" warned to stop";
+ if(a.type==="release")return "✅ "+who+" released/unbanned";
+ return "🚨 "+who+" "+(a.detail||a.type||"alert");
+}
+async function loadAlerts(){
+ var list=MOD.alerts.slice();
+ try{if(typeof fb==="function"){
+  var d=await fb("moderation/alerts");
+  var remote=Object.keys(d||{}).map(function(k){var r=d[k]||{};r.id=k;return r;})
+   .filter(function(r){return r&&r.ts;});
+  var seen={};list.forEach(function(a){seen[a.ts+"|"+a.type+"|"+(a.reportedUser||a.by)]=1;});
+  remote.forEach(function(a){var k=a.ts+"|"+a.type+"|"+(a.reportedUser||a.by);
+   if(!seen[k])list.push(a);});
+  var reps=await fb("reports");
+  Object.keys(reps||{}).forEach(function(k){var r=reps[k]||{};if(!r.ts)return;
+   var a={type:"report",reportedUser:r.reportedUser,by:r.by,postId:r.postId,ts:r.ts,to:OWNER_NAME};
+   var key=a.ts+"|report|"+a.reportedUser;
+   if(!seen[key])list.push(a);});
+ }}catch(e){}
+ list.sort(function(x,y){return y.ts-x.ts;});
+ MOD.alerts=list.slice(0,100);modSave();
+ if(ownerOn()){
+  var seenN=Number(lsGet("metagram_alerts_seen")||0);
+  if(list.length>seenN&&typeof toast==="function")
+   toast("🚨 "+(list.length-seenN)+" new alert(s) for "+OWNER_NAME+" — check Owner tools");
+  lsSet("metagram_alerts_seen",String(list.length));
+ }
+ renderAlerts();return list;
+}
+function renderAlerts(){
+ var el=$("mod-alerts");if(!el)return;
+ if(!ownerOn()){el.innerHTML="";return;}
+ el.innerHTML=MOD.alerts.length?MOD.alerts.slice(0,30).map(function(a){
+  return '<div class="mp-tx"><div><b>'+esc(alertText(a))+'</b>'
+   +'<div class="note">Alert to '+OWNER_NAME+' · '+new Date(a.ts).toLocaleString()+'</div></div></div>';
+ }).join(""):'<p class="note">No alerts yet. Report, Block, and bad-word filter send alerts to '+OWNER_NAME+' here.</p>';
+}
+
+/* ---------- owner moderation actions ---------- */
+function syncRec(u){
+ try{if(typeof fb==="function")fb("moderation/users/"+u,"PUT",rec(u)).catch(function(){});}catch(e){}
+}
+function applyAction(username,action,opts){
+ opts=opts||{};
+ var u=String(username||"").trim().toLowerCase().replace(/^@+/,"");
+ if(!u){if(typeof toast==="function")toast("Type a username first, buddy");return null;}
+ if(isProtected(u)||u===myUser()){if(typeof toast==="function")toast("👑 Can't ban the owner account, buddy");return null;}
+ var r=rec(u)||{username:u,strikes:0,status:"released",until:0};
+ var now=Date.now();r.username=u;r.by=myUser()||OWNER_NAME;r.ts=now;
+ if(opts.reason)r.reason=String(opts.reason).slice(0,200);
+ if(action==="warn"){
+  r.status="warned";r.until=0;
+ }else if(action==="ban1"||action==="jail"||action==="ban"){
+  r.strikes=Math.min(3,(Number(r.strikes)||0)+1);
+  if(action==="ban")r.strikes=3;
+  if(r.strikes>=3){r.status="banned";r.until=0;}
+  else if(action==="ban1"){r.status="ban1";r.until=now+(opts.durationMs||DAY);}
+  else{r.status="jail";r.until=now+(opts.durationMs||3*DAY);}
+ }else if(action==="release"){
+  r.status="released";r.until=0;
+ }else if(action==="reset"){
+  r.status="released";r.until=0;r.strikes=0;
+ }else return null;
+ MOD.users[u]=r;modSave();syncRec(u);renderModList();refreshRulesCards();
+ createAlert({type:action==="ban1"||action==="ban"?"ban":action,reportedUser:u,
+  detail:statusLabel(r),strikes:r.strikes});
+ if(typeof toast==="function")
+  toast(statusLabel(r)+" — @"+u+" · strikes "+r.strikes+"/3");
+ if(u===myUser())checkEnforcement();
+ return r;
+}
+async function loadModUsers(){
+ try{if(typeof fb==="function"){
+  var d=await fb("moderation/users");
+  Object.keys(d||{}).forEach(function(u){
+   var remote=d[u];if(!remote||typeof remote!=="object")return;
+   var local=MOD.users[u];
+   if(!local||(remote.ts||0)>=(local.ts||0))MOD.users[u]=remote;
+  });
+  modSave();
+ }}catch(e){}
+ renderModList();refreshRulesCards();
+ return MOD.users;
+}
+function renderModList(){
+ var el=$("mod-list");if(!el)return;
+ if(!ownerOn()){el.innerHTML="";return;}
+ var users=Object.keys(MOD.users).sort();
+ el.innerHTML=users.length?users.map(function(u){
+  var r=MOD.users[u];
+  return '<div class="mp-tx"><div><b>@'+esc(u)+'</b> · strikes <b>'+Math.min(3,Number(r.strikes)||0)+' / 3</b>'
+   +'<div class="note">'+esc(statusLabel(r))+(r.reason?' · '+esc(r.reason):'')+'</div></div>'
+   +'<div><button class="btn ghost" data-mod-release="'+esc(u)+'">✅ Unban / release</button> '
+   +'<button class="btn ghost" data-mod-reset="'+esc(u)+'">↩️ Reset strikes</button></div></div>';
+ }).join(""):'<p class="note">No warned, banned, or jailed users yet.</p>';
+ el.querySelectorAll("[data-mod-release]").forEach(function(b){
+  b.onclick=function(){applyAction(b.dataset.modRelease,"release");};});
+ el.querySelectorAll("[data-mod-reset]").forEach(function(b){
+  b.onclick=function(){applyAction(b.dataset.modReset,"reset");};});
+}
+function buildOwnerMod(){
+ var owner=$("mp-owner");if(!owner||$("mod-card")||!ownerOn())return;
+ var card=document.createElement("div");card.id="mod-card";
+ card.innerHTML='<h3>🚨 Alerts for '+OWNER_NAME+'</h3>'
+  +'<p class="note">Report, Block, bad-word filter, warn/ban/jail alerts land here for the owner.</p>'
+  +'<button class="btn gold" id="mod-load-alerts">🚨 View owner alerts</button>'
+  +'<div id="mod-alerts"></div>'
+  +'<h3>🛡️ Ban / Metagram jail</h3>'
+  +'<p class="note">Warning first, then ban 1 day, then Metagram jail 3 days, then banned. '
+  +'<b>3 bans and they are out of Metagram for good.</b> Timed ban/jail really count down and auto-release when time ends.</p>'
+  +'<label for="mod-username">Username</label>'
+  +'<input id="mod-username" placeholder="username (no @)" autocomplete="off">'
+  +'<label for="mod-reason">Reason (optional)</label>'
+  +'<input id="mod-reason" placeholder="broke the rules / privacy policy" autocomplete="off">'
+  +'<div class="row" style="flex-wrap:wrap;gap:8px;margin-top:10px">'
+  +'<button class="btn ghost" id="mod-warn">⚠️ Warn — ask to stop</button>'
+  +'<button class="btn ghost" id="mod-ban1">⛔ Ban 1 day</button>'
+  +'<button class="btn ghost" id="mod-jail">🔒 Metagram jail 3 days</button>'
+  +'<button class="btn danger" id="mod-ban">🚫 Ban permanent</button></div>'
+  +'<h4>Warned / banned / jailed users</h4><div id="mod-list"></div>'
+  +'<h3>🧪 Test Mode — fake people only</h3>'
+  +'<p class="note">Test ban/jail on a <b>fake TEST account only</b>. No logout needed — '
+  +'it switches inside the app, shows the ban/jail screen, then switches back to Jesse owner. '
+  +'Your owner account can never be banned, jailed, or deleted by Test Mode or the filter.</p>'
+  +'<div class="row" style="flex-wrap:wrap;gap:8px">'
+  +'<button class="btn gold" id="mod-test-jail">🧪 Test Metagram jail (fake)</button>'
+  +'<button class="btn gold" id="mod-test-ban">🧪 Test ban 1 day (fake)</button>'
+  +'<button class="btn ghost" id="mod-test-switch">🧪 Switch to TEST fake</button></div>';
+ owner.appendChild(card);
+ function act(a){applyAction($("mod-username").value,a,{reason:$("mod-reason").value});}
+ $("mod-warn").onclick=function(){act("warn");};
+ $("mod-ban1").onclick=function(){act("ban1");};
+ $("mod-jail").onclick=function(){act("jail");};
+ $("mod-ban").onclick=function(){act("ban");};
+ $("mod-load-alerts").onclick=function(){loadAlerts();loadModUsers();};
+ $("mod-test-jail").onclick=function(){switchToTest("jail");};
+ $("mod-test-ban").onclick=function(){switchToTest("ban1");};
+ $("mod-test-switch").onclick=function(){switchToTest(null);};
+ renderAlerts();renderModList();
+}
+
+/* ---------- enforcement: ban / jail locked screen ---------- */
+var blockTimer=null;
+function ensureBlockScreen(){
+ var el=$("mod-block-screen");if(el)return el;
+ el=document.createElement("div");el.id="mod-block-screen";
+ el.setAttribute("role","alertdialog");el.setAttribute("aria-live","assertive");
+ el.style.cssText="position:fixed;inset:0;z-index:100001;display:none;align-items:center;justify-content:center;background:rgba(7,22,64,.96);color:#fff;padding:22px;text-align:center;overflow:auto";
+ el.innerHTML='<div style="max-width:540px;width:100%;background:rgba(255,255,255,.1);border:3px solid #f5c542;border-radius:24px;padding:28px">'
+  +'<div id="mod-block-icon" style="font-size:60px">🔒</div>'
+  +'<h2 id="mod-block-title" style="margin:8px 0">Metagram jail</h2>'
+  +'<p id="mod-block-msg" style="font-size:18px;font-weight:800"></p>'
+  +'<p id="mod-block-countdown" style="font-size:22px;font-weight:900;color:#ffe9a8"></p>'
+  +'<p id="mod-block-strikes" class="note" style="color:#ffe9a8"></p>'
+  +'<p class="note" style="color:#cfe0ff">Questions? Ask <b>'+OWNER_NAME+'</b> when your time is done.</p>'
+  +'<button class="btn gold" id="mod-block-rules" style="width:100%;min-height:50px;margin-top:10px">📜 View welcome &amp; rules</button>'
+  +'<button class="btn gold" id="mod-block-test-back" style="width:100%;min-height:50px;margin-top:10px;display:none">🧪 TEST — ↩️ Switch back to Jesse owner (no logout)</button>'
+  +'<button class="btn ghost" id="mod-block-signout" style="width:100%;min-height:50px;margin-top:10px">Sign out</button></div>';
+ document.body.appendChild(el);
+ $("mod-block-rules").onclick=function(){showRules(false);};
+ $("mod-block-test-back").onclick=function(){switchBackToOwner();};
+ $("mod-block-signout").onclick=function(){
+  hideBlock();
+  var b=$("btn-signout");if(b)b.click();
+  else{try{S.session=null;if(typeof save==="function")save();}catch(e){}
+   if(typeof show==="function")show("login-screen");}
+ };
+ return el;
+}
+function hideBlock(){
+ var el=$("mod-block-screen");if(el)el.style.display="none";
+ if(blockTimer){clearInterval(blockTimer);blockTimer=null;}
+}
+function showBlock(r){
+ var el=ensureBlockScreen();
+ var jail=r.status==="jail",perm=r.status==="banned";
+ $("mod-block-icon").textContent=jail?"🔒":"⛔";
+ $("mod-block-title").textContent=perm?"Banned — out of Metagram":(jail?"Metagram jail":"Banned for 1 day");
+ $("mod-block-msg").textContent=perm
+  ?"You broke the rules too many times. 3 bans and you are out of Metagram."
+  :(jail?"You are in Metagram jail for 3 days. No chat, posts, games, or Meta Pay until your time ends."
+        :"You are banned from Metagram for 1 day. No chat, posts, games, or Meta Pay until your time ends.")
+  +(r.reason?" Reason: "+r.reason:"");
+ var _tb=$("mod-block-test-back");if(_tb)_tb.style.display=isTestFake()?"":"none";
+ $("mod-block-strikes").textContent=(isTestFake()?"🧪 TEST — fake account only. ":"")+"Strikes: "+Math.min(3,Number(r.strikes)||0)+" / 3"
+  +(perm?" — out of Metagram":" · 3 bans and you are out of Metagram for good.");
+ function tick(){
+  var cur=rec(myUser());
+  if(!activeBlock(cur)){
+   hideBlock();
+   if(cur&&(cur.status==="ban1"||cur.status==="jail")&&cur.until&&Date.now()>=cur.until){
+    cur.status="released";cur.until=0;cur.ts=Date.now();
+    MOD.users[myUser()]=cur;modSave();syncRec(myUser());refreshRulesCards();
+    if(typeof toast==="function")toast("✅ Your time is done — welcome back to Metagram, buddy!");
+   }
+   return;
+  }
+  $("mod-block-countdown").textContent=perm?"Permanent ban — no countdown."
+   :"Time left: "+fmtLeft(cur.until-Date.now())+" · ends "+new Date(cur.until).toLocaleString();
+ }
+ el.style.display="flex";tick();
+ if(blockTimer)clearInterval(blockTimer);
+ blockTimer=setInterval(tick,1000);
+}
+function checkEnforcement(){
+ var u=myUser();
+ if(!u||(typeof isGuest==="function"&&isGuest())){hideBlock();return null;}
+ var r=rec(u);
+ if(r&&(r.status==="ban1"||r.status==="jail")&&r.until&&Date.now()>=r.until){
+  r.status="released";r.until=0;r.ts=Date.now();
+  MOD.users[u]=r;modSave();syncRec(u);refreshRulesCards();
+  if(typeof toast==="function")toast("✅ Your time is done — welcome back to Metagram, buddy!");
+  r=rec(u);
+ }
+ var block=activeBlock(r);
+ if(block){showBlock(block);return block;}
+ hideBlock();
+ if(r&&r.status==="warned"){
+  var seenKey="metagram_warn_seen_"+u;
+  if(lsGet(seenKey)!==String(r.ts)){
+   lsSet(seenKey,String(r.ts));
+   if(typeof toast==="function")
+    toast("⚠️ Warning from "+OWNER_NAME+": please stop breaking the rules. Next is a 1-day ban. Strikes: "+strikesOf(u)+"/3");
+  }
+ }
+ refreshRulesCards();
+ return null;
+}
+async function syncAndEnforce(){
+ await loadModUsers();
+ checkEnforcement();
+ if(ownerOn())loadAlerts();
+}
+
+/* ---------- Test Mode: fake people only, no logout ---------- */
+var TEST_USER="metagram_test_fake";
+var testReturnUser=null,testAutoTimer=null,testAutoMs=12000;
+function isTestFake(u){return String(u||myUser()||"").toLowerCase()===TEST_USER;}
+function ensureTestAccount(){
+ try{
+  var exists=(S.accounts||[]).some(function(a){return a.username===TEST_USER;});
+  if(!exists){
+   S.accounts.push({name:"🧪 TEST Fake User",username:TEST_USER,
+    id:"test-fake@example.invalid",passHash:"TEST-ONLY-NOT-A-REAL-LOGIN",bio:"🧪 TEST fake account — not a real person",testFake:1});
+   if(typeof save==="function")save();
+  }
+  lsSet("metagram_welcome_seen_"+TEST_USER,"test");
+ }catch(e){}
+}
+function updateTestBanner(){
+ var el=$("test-mode-banner");
+ if(!isTestFake()){if(el)el.style.display="none";return;}
+ if(!el){
+  el=document.createElement("div");el.id="test-mode-banner";
+  el.style.cssText="position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:100003;background:#14213d;color:#ffe9a8;border:2px solid #f5c542;border-radius:999px;padding:8px 14px;font-weight:900;display:flex;gap:10px;align-items:center;max-width:94vw";
+  el.innerHTML='<span>🧪 TEST MODE — fake account only</span>'
+   +'<button id="test-back-btn" style="background:#ffd34d;color:#14213d;border:0;border-radius:999px;padding:8px 14px;font-weight:900;cursor:pointer;min-height:40px">↩️ Back to Jesse owner</button>';
+  document.body.appendChild(el);
+  $("test-back-btn").onclick=function(){switchBackToOwner();};
+ }
+ el.style.display="flex";
+ var bb=$("mod-block-test-back");
+ if(bb)bb.style.display="";
+}
+function switchToTest(action){
+ if(!ownerOn()&&!isTestFake()){
+  if(typeof toast==="function")toast("🧪 Test Mode is owner-only, buddy");return false;}
+ if(!isTestFake()){
+  testReturnUser=myUser();
+  lsSet("metagram_test_return",testReturnUser);
+  ensureTestAccount();
+  if(action)applyAction(TEST_USER,action,{reason:"🧪 TEST — fake account only"});
+  try{if(typeof walletSnapshot==="function")walletSnapshot(testReturnUser);}catch(e){}
+  S.session=TEST_USER;if(typeof save==="function")save();
+  if(typeof enterApp==="function")enterApp();
+ }else if(action){
+  /* already fake: owner tools hidden, apply directly as test */
+  var r=rec(TEST_USER)||{username:TEST_USER,strikes:0,offenses:0};
+  r.strikes=Math.min(3,(Number(r.strikes)||0)+1);r.ts=Date.now();r.by="test-mode";
+  r.reason="🧪 TEST — fake account only";
+  r.status=action==="jail"?"jail":"ban1";
+  r.until=Date.now()+(action==="jail"?3*DAY:DAY);
+  if(r.strikes>=3){r.status="banned";r.until=0;}
+  MOD.users[TEST_USER]=r;modSave();syncRec(TEST_USER);
+  checkEnforcement();
+ }
+ updateTestBanner();
+ if(typeof toast==="function")
+  toast("🧪 TEST MODE — fake account only. Switching back to Jesse owner soon, no logout needed.");
+ if(testAutoTimer)clearTimeout(testAutoTimer);
+ testAutoTimer=setTimeout(function(){switchBackToOwner();},testAutoMs);
+ return true;
+}
+function switchBackToOwner(){
+ if(testAutoTimer){clearTimeout(testAutoTimer);testAutoTimer=null;}
+ var back=testReturnUser||lsGet("metagram_test_return")||"";
+ if(!back||back===TEST_USER){if(typeof toast==="function")toast("🧪 No owner session to switch back to");return false;}
+ /* clean the fake record so test can repeat; fake only, never owner */
+ var r=rec(TEST_USER);
+ if(r){r.status="released";r.until=0;r.strikes=0;r.offenses=0;r.ts=Date.now();
+  MOD.users[TEST_USER]=r;modSave();syncRec(TEST_USER);}
+ hideBlock();
+ S.session=back;
+ try{if(typeof walletRestore==="function")walletRestore(back);}catch(e){}
+ if(typeof save==="function")save();
+ testReturnUser=null;
+ try{localStorage.removeItem("metagram_test_return");}catch(e){}
+ if(typeof enterApp==="function")enterApp();
+ updateTestBanner();
+ if(typeof toast==="function")
+  toast("👑 Back to Jesse owner — TEST done, fake account only. You never logged out.");
+ return true;
+}
+/* owner account can never be deleted by Test Mode / fake session */
+document.addEventListener("click",function(e){
+ var t=e.target;
+ if(t&&t.id==="btn-delete"&&(isTestFake()||testReturnUser)){
+  e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();
+  if(typeof toast==="function")
+   toast("🧪 TEST MODE — owner account can't be deleted in a test, buddy.");
+ }
+},true);
+
+/* ---------- hooks ---------- */
+if(typeof enterApp==="function"){
+ var _enterApp=enterApp;
+ enterApp=function(){
+  var out=_enterApp.apply(this,arguments);
+  buildRulesCards();refreshRulesCards();updateTestBanner();
+  syncAndEnforce();
+  if(!activeBlock(rec(myUser())))maybeWelcome();
+  return out;
+ };
+}
+/* renderMetaPay lives in the Meta Pay closure; hook its exposed render
+   and also watch for the owner card appearing after wallet renders. */
+if(window.__metaPay&&typeof window.__metaPay.render==="function"){
+ var _mpRender=window.__metaPay.render;
+ window.__metaPay.render=function(){
+  var out=_mpRender.apply(this,arguments);
+  buildOwnerMod();
+  if(ownerOn()){renderAlerts();renderModList();}
+  return out;
+ };
+}
+setInterval(function(){
+ if(ownerOn()&&$("mp-owner")&&!$("mod-card")){buildOwnerMod();renderAlerts();renderModList();}
+},800);
+if(typeof onReport==="function"){
+ var _onReport=onReport;
+ onReport=function(id,user){
+  createAlert({type:"report",reportedUser:String(user||"").toLowerCase(),postId:id});
+  return _onReport.apply(this,arguments);
+ };
+}
+if(typeof onBlock==="function"){
+ var _onBlock=onBlock;
+ onBlock=function(user){
+  createAlert({type:"block",reportedUser:String(user||"").toLowerCase()});
+  return _onBlock.apply(this,arguments);
+ };
+}
+if(typeof onFilter==="function"){
+ var _onFilter=onFilter;
+ onFilter=function(t){
+  var out=_onFilter.apply(this,arguments);
+  if(out&&out.indexOf("***")>=0&&Date.now()-lastFilterAlert>60000){
+   lastFilterAlert=Date.now();
+   createAlert({type:"bad-word",detail:"bad word filtered (word not saved)"});
+  }
+  return out;
+ };
+}
+/* ---------- cuss / inappropriate detection ----------
+   Word list stays in code only — never shown back to users, never
+   stored in alerts. Detects plain, leet (sh1t), spaced/dotted and
+   censored (f*ck) forms, plus unsafe phrases. */
+var BAD_ROOTS=["fuck","shit","bitch","bastard","dick","pussy","whore","slut",
+ "faggot","nigger","nigga","cunt","cock","asshole","bullshit","motherfucker",
+ "damn","piss","wanker","douche","retard"];
+var BAD_CENSORED=["fck","btch","sht","fuk","fuc","biatch","azzhole"];
+var BAD_PHRASES=["send nudes","send nude","nude pic","naked pic","send pics of you",
+ "meet me alone","dont tell your parents","do not tell your parents",
+ "keep this secret from","what is your address","whats your address",
+ "where do you live","send me your password","your password please",
+ "free robux","kill yourself","kys","i will kill you","im going to kill"];
+function normText(t){
+ return String(t||"").toLowerCase()
+  .replace(/[@]/g,"a").replace(/[$]/g,"s").replace(/[0]/g,"o")
+  .replace(/[1!|]/g,"i").replace(/[3]/g,"e").replace(/[4]/g,"a")
+  .replace(/[5]/g,"s").replace(/[7]/g,"t").replace(/['’]/g,"");
+}
+function detectBad(t){
+ var n=normText(t);
+ if(!n.trim())return null;
+ for(var i=0;i<BAD_PHRASES.length;i++)
+  if(n.indexOf(BAD_PHRASES[i])>=0)return "inappropriate";
+ var tokens=n.split(/[^a-z]+/).filter(Boolean);
+ var joined=tokens.join("");
+ for(var j=0;j<BAD_ROOTS.length;j++){
+  var w=BAD_ROOTS[j];
+  for(var k=0;k<tokens.length;k++)
+   if(tokens[k]===w||tokens[k].indexOf(w)===0&&tokens[k].length<=w.length+3)
+    return "cussing";
+  if(joined.indexOf(w)>=0&&joined.length<=w.length+6)return "cussing";
+ }
+ for(var m=0;m<BAD_CENSORED.length;m++)
+  if(tokens.indexOf(BAD_CENSORED[m])>=0||joined.indexOf(BAD_CENSORED[m])===0)return "cussing";
+ return null;
+}
+function recordOffense(kind,where){
+ var u=myUser()||"guest";
+ createAlert({type:"inappropriate",detail:(kind||"inappropriate")+" blocked in "+(where||"post"),
+  offenses:((rec(u)&&rec(u).offenses)||0)+1});
+ if(isProtected(u)){
+  if(typeof toast==="function")
+   toast("⚠️ Blocked — that language isn't allowed on Metagram. Alert sent to "+OWNER_NAME+".");
+  return null;
+ }
+ var r=rec(u)||{username:u,strikes:0,status:"released",until:0,offenses:0};
+ r.offenses=(Number(r.offenses)||0)+1;r.username=u;r.ts=Date.now();r.by="auto-filter";
+ r.reason="cussing / inappropriate language ("+r.offenses+" offense"+(r.offenses>1?"s":"")+")";
+ if(r.offenses===1){r.status="warned";r.until=0;}
+ else if(r.offenses===2){r.strikes=Math.min(3,(Number(r.strikes)||0)+1);
+  r.status=r.strikes>=3?"banned":"ban1";r.until=r.status==="ban1"?Date.now()+DAY:0;}
+ else if(r.offenses===3){r.strikes=Math.min(3,(Number(r.strikes)||0)+1);
+  r.status=r.strikes>=3?"banned":"jail";r.until=r.status==="jail"?Date.now()+3*DAY:0;}
+ else{r.strikes=3;r.status="banned";r.until=0;}
+ MOD.users[u]=r;modSave();syncRec(u);renderModList();refreshRulesCards();
+ if(typeof toast==="function"){
+  if(r.status==="warned")toast("⚠️ Warning: that language isn't allowed and was blocked. Next time is a 1-day ban. Alert sent to "+OWNER_NAME+".");
+  else toast("🚨 Blocked. "+statusLabel(r)+" · strikes "+r.strikes+"/3. Alert sent to "+OWNER_NAME+".");
+ }
+ checkEnforcement();
+ return r;
+}
+function guardSend(fnName,inputId,where){
+ if(typeof window[fnName]!=="function")return;
+ var orig=window[fnName];
+ window[fnName]=function(){
+  if(activeBlock(rec(myUser()))){
+   if(typeof toast==="function")toast("🔒 You can't do that while banned / in Metagram jail.");
+   checkEnforcement();return;
+  }
+  var id=(typeof inputId==="function")?inputId.apply(null,arguments):inputId;
+  var el=id?$(id):null;
+  var text=el?String(el.value||""):"";
+  var kind=text?detectBad(text):null;
+  if(kind){
+   if(el)el.value="";
+   recordOffense(kind,where||fnName);
+   return false;
+  }
+  return orig.apply(this,arguments);
+ };
+}
+guardSend("onPost","on-post-text","online post");
+guardSend("socFeedPost","soc-feed-in","Social feed post");
+guardSend("onComment",function(id){return "on-comment-"+id;},"comment");
+guardSend("onChatSend","onChatText","chat");
+guardSend("sendChat","chat-input","chat");
+guardSend("socFeedComment",function(id){return "soc-fc-"+id;},"comment");
+guardSend("socShortComment",function(id){return "soc-sc-"+id;},"comment");
+guardSend("socLongComment",function(id){return "soc-lc-"+id;},"comment");
+guardSend("socQuickPost","soc-quick-in","quick post");
+guardSend("socPhotoPost","soc-photo-cap","photo post");
+guardSend("socShortCreate","soc-short-cap","short");
+
+buildRulesCards();
+if(myUser())syncAndEnforce();
+
+window.__mod={applyAction:applyAction,createAlert:createAlert,showRules:showRules,
+ checkEnforcement:checkEnforcement,syncAndEnforce:syncAndEnforce,
+ loadAlerts:loadAlerts,loadModUsers:loadModUsers,rec:rec,strikesOf:strikesOf,
+ state:function(){return MOD;},DAY:DAY,ownerName:OWNER_NAME,detectBad:detectBad,recordOffense:recordOffense,
+ testMode:{switchToTest:switchToTest,switchBackToOwner:switchBackToOwner,
+  fakeUser:TEST_USER,isTestFake:isTestFake,
+  setAutoMs:function(ms){testAutoMs=ms;}}};
 })();
 </script>
 </body></html>
